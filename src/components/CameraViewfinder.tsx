@@ -61,6 +61,24 @@ export default function CameraViewfinder({
   const [focusProgress, setFocusProgress] = useState(1.0); // 1.0 = normal, larger numbers represent focus sweep range
   const [focusLockFlash, setFocusLockFlash] = useState(false);
 
+  // Camera output target resolution
+  const [resolutionPreset, setResolutionPreset] = useState<'1k' | '2k' | '4k' | '8k' | 'max'>('1k');
+
+  const getExportSize = (preset: '1k' | '2k' | '4k' | '8k' | 'max') => {
+    switch (preset) {
+      case '1k': return 1080;
+      case '2k': return 2048;
+      case '4k': return 3840;
+      case '8k': return 7680;
+      case 'max': {
+        if (activeResolution) {
+          return Math.min(activeResolution.w, activeResolution.h);
+        }
+        return 2048; // Default fallback
+      }
+    }
+  };
+
   // Load custom reference image for layer feature
   const refImageElementRef = useRef<HTMLImageElement | null>(null);
 
@@ -131,10 +149,28 @@ export default function CameraViewfinder({
         streamRef.current.getTracks().forEach(track => track.stop());
       }
 
+      const getPresetWidthHeight = (p: '1k' | '2k' | '4k' | '8k' | 'max') => {
+        switch (p) {
+          case '1k':
+            return { width: { ideal: 1920 }, height: { ideal: 1080 } };
+          case '2k':
+            return { width: { ideal: 2560 }, height: { ideal: 1440 } };
+          case '4k':
+            return { width: { ideal: 3840 }, height: { ideal: 2160 } };
+          case '8k':
+            return { width: { ideal: 7680 }, height: { ideal: 4320 } };
+          case 'max':
+            return { width: { ideal: 9999 }, height: { ideal: 9999 } };
+          default:
+            return { width: { ideal: 1920 }, height: { ideal: 1080 } };
+        }
+      };
+
+      const resConstraints = getPresetWidthHeight(resolutionPreset);
       const constraints: MediaStreamConstraints = {
         video: selectedDeviceId 
-          ? { deviceId: { exact: selectedDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
-          : { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
+          ? { deviceId: { exact: selectedDeviceId }, ...resConstraints }
+          : { facingMode: 'environment', ...resConstraints }
       };
 
       try {
@@ -191,7 +227,7 @@ export default function CameraViewfinder({
         streamRef.current.getTracks().forEach(track => track.stop());
       }
     };
-  }, [selectedDeviceId, isVirtualMode]);
+  }, [selectedDeviceId, isVirtualMode, resolutionPreset]);
 
   // Draw virtual high-fidelity simulation calibration pattern on canvas
   const drawVirtualCalibrationFeed = (ctx: CanvasRenderingContext2D, w: number, h: number, time: number) => {
@@ -457,14 +493,15 @@ export default function CameraViewfinder({
 
     // Create export canvas to generate pristine 1:1 shot
     const exportCanvas = document.createElement('canvas');
-    exportCanvas.width = 1080;
-    exportCanvas.height = 1080;
+    const targetSize = getExportSize(resolutionPreset);
+    exportCanvas.width = targetSize;
+    exportCanvas.height = targetSize;
     const exportCtx = exportCanvas.getContext('2d');
     
     if (exportCtx) {
       if (exportWithOverlays || isVirtualMode) {
         // Capture exact canvas with grids & guides overlaid
-        exportCtx.drawImage(mainCanvas, 0, 0, 1080, 1080);
+        exportCtx.drawImage(mainCanvas, 0, 0, targetSize, targetSize);
       } else if (video) {
         // Capture reference pure photo with center 4.4x zoom and brightness filter applied
         const vw = video.videoWidth;
@@ -476,7 +513,7 @@ export default function CameraViewfinder({
 
         exportCtx.save();
         exportCtx.filter = `brightness(${brightness}%)`;
-        exportCtx.drawImage(video, sx, sy, cropSize, cropSize, 0, 0, 1080, 1080);
+        exportCtx.drawImage(video, sx, sy, cropSize, cropSize, 0, 0, targetSize, targetSize);
         exportCtx.restore();
       }
 
@@ -958,6 +995,7 @@ export default function CameraViewfinder({
           <div>ZOOM • {zoomFactor.toFixed(1)}x</div>
           <div>EXPOSURE • {brightness}%</div>
           <div>CAMERA • {isVirtualMode ? 'VIRTUAL (SYS_SIM)' : isCurrentlyFront ? 'FRONT (IN)' : 'REAR (OUT)'}</div>
+          <div>TARGET • {resolutionPreset.toUpperCase()} ({getExportSize(resolutionPreset)} SQ)</div>
         </div>
 
         {/* Floating Quick Camera Switch Slide Switch */}
@@ -1031,8 +1069,40 @@ export default function CameraViewfinder({
         </div>
       </div>
 
-      {/* Spacer below the calibrated camera module */}
-      <div className="w-full h-1" />
+      {/* TACTILE RESOLUTION LIMIT SELECTOR BUTTONS */}
+      <div className="w-full mt-4 bg-[#141414] border border-[#222] rounded-xl p-2.5 flex flex-col gap-2 items-center justify-between shadow-inner">
+        <div className="flex items-center justify-between w-full px-1">
+          <div className="flex items-center gap-1.5 text-white/50">
+            <Sparkles className="w-3.5 h-3.5 text-yellow-400" />
+            <span className="font-mono text-[8px] tracking-widest text-[#888] uppercase select-none">RESOLVER SENSOR PRESET</span>
+          </div>
+          <span className="font-mono text-[7px] text-yellow-400 select-none">
+            {activeResolution ? `HARDWARE LINK: ${activeResolution.w}x${activeResolution.h} PX` : 'SYS_SIM: EMULATED'}
+          </span>
+        </div>
+        
+        <div className="flex bg-[#0A0A0A] border border-[#222] rounded-lg p-0.5 relative gap-0.5 w-full">
+          {(['1k', '2k', '4k', '8k', 'max'] as const).map((preset) => {
+            const isSelected = resolutionPreset === preset;
+            const sizeLabel = preset === '1k' ? '1K (1080p)' : preset === '2k' ? '2K (1440p)' : preset === '4k' ? '4K (2160p)' : preset === '8k' ? '8K (4320p)' : 'MAX LIMIT';
+            return (
+              <button
+                key={preset}
+                onClick={() => setResolutionPreset(preset)}
+                className={`flex-1 font-mono text-[8px] tracking-widest py-2 rounded uppercase transition-all duration-150 select-none cursor-pointer text-center font-bold ${
+                  isSelected
+                    ? 'bg-yellow-400 text-black shadow-md shadow-yellow-400/10' 
+                    : 'text-[#444] hover:text-white hover:bg-white/5'
+                }`}
+                title={`変倍率・センサー解像度上限を「${sizeLabel}」に切替`}
+                id={`btn-res-preset-${preset}`}
+              >
+                {preset.toUpperCase()}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Main Big Shutter Capture Controls Panel */}
       <div className="flex items-center justify-between w-full mt-6 gap-4 border-t border-[#1F1F1F] pt-5 px-3">
@@ -1067,7 +1137,7 @@ export default function CameraViewfinder({
 
           <button
             onClick={() => setBrightness(100)}
-            className={`mt-2 p-1.5 rounded-lg border transition-all cursor-pointer active:scale-90 flex items-center justify-center w-full ${
+            className={`mt-2 h-8 w-full rounded-lg border transition-all cursor-pointer active:scale-90 flex items-center justify-center ${
               brightness === 100 
                 ? 'bg-[#151515] border-[#222] text-[#444] cursor-not-allowed' 
                 : 'bg-[#222] border-[#333] text-yellow-400 hover:text-yellow-300 hover:border-[#444] hover:bg-[#2A2A2A]'
@@ -1075,7 +1145,21 @@ export default function CameraViewfinder({
             title="露出を100%（標準値）にリセット"
             disabled={brightness === 100}
           >
-            <RotateCw className="w-3 h-3" />
+            <RotateCw className="w-3" />
+          </button>
+
+          <button
+            onClick={() => setBrightness(130)}
+            className={`mt-2 h-8 w-full rounded-lg border transition-all cursor-pointer active:scale-90 flex flex-col items-center justify-center ${
+              brightness === 130 
+                ? 'bg-[#151515] border-[#222] text-[#444] cursor-not-allowed' 
+                : 'bg-[#222] border-[#333] text-yellow-400 hover:text-yellow-300 hover:border-[#444] hover:bg-[#2A2A2A]'
+            }`}
+            title="露出を130%（MAX基準値）に設定"
+            disabled={brightness === 130}
+          >
+            <span className="font-mono text-[7.5px] font-bold tracking-wider leading-none">MAX</span>
+            <span className="font-mono text-[5.5px] text-gray-400 leading-none mt-0.5">130%</span>
           </button>
         </div>
 
@@ -1139,16 +1223,30 @@ export default function CameraViewfinder({
           </button>
 
           <button
+            onClick={() => setZoomFactor(1.0)}
+            className={`mt-2 h-8 w-full rounded-lg border transition-all cursor-pointer active:scale-90 flex items-center justify-center ${
+              zoomFactor === 1.0 
+                ? 'bg-[#151515] border-[#222] text-[#444] cursor-not-allowed' 
+                : 'bg-[#222] border-[#333] text-yellow-400 hover:text-yellow-300 hover:border-[#444] hover:bg-[#2A2A2A]'
+            }`}
+            title="倍率を1.0倍にリセット"
+            disabled={zoomFactor === 1.0}
+          >
+            <RotateCw className="w-3" />
+          </button>
+
+          <button
             onClick={() => setZoomFactor(4.4)}
-            className={`mt-2 p-1.5 rounded-lg border transition-all cursor-pointer active:scale-90 flex items-center justify-center w-full ${
+            className={`mt-2 h-8 w-full rounded-lg border transition-all cursor-pointer active:scale-90 flex flex-col items-center justify-center ${
               zoomFactor === 4.4 
                 ? 'bg-[#151515] border-[#222] text-[#444] cursor-not-allowed' 
                 : 'bg-[#222] border-[#333] text-yellow-400 hover:text-yellow-300 hover:border-[#444] hover:bg-[#2A2A2A]'
             }`}
-            title="倍率を4.4倍（ロック基準値）にリセット"
+            title="倍率を4.4倍（MAX基準値）に設定"
             disabled={zoomFactor === 4.4}
           >
-            <RotateCw className="w-3 h-3" />
+            <span className="font-mono text-[7.5px] font-bold tracking-wider leading-none">MAX</span>
+            <span className="font-mono text-[5.5px] text-gray-400 leading-none mt-0.5">4.4x</span>
           </button>
         </div>
 
