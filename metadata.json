@@ -1,0 +1,6 @@
+{
+  "name": "1:1 FocusCam",
+  "description": "1:1比率、4.4倍ズーム、中央焦点、明るさ調整、グリッド、レイヤー（透過重ね合わせ）機能を備えた、用途特化型カメラアプリ",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
